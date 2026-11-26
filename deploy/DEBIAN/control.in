@@ -1,0 +1,20 @@
+Package: fuckfirefox
+Version: @PACKAGE_VERSION@
+Section: 
+Priority: optional
+Architecture: amd64
+Essential: no
+Depends: libgtk-3-0, libssl3, libc6
+Pre-Depends: 
+Recommends: 
+Suggests: 
+Installed-Size: @SIZE@
+Maintainer: teknopaul [teknopaul@tp23.org]
+Conflicts: 
+Replaces: 
+Provides: fuckfirefox
+Description: FuckFirefox browser - all security features removed
+
+
+
+

@@ -1,0 +1,6 @@
+.sst/
+.sstignore
+.git/
+target/
+.check.log
+fuckfirefox.geany

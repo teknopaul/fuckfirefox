@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My App</title>
+  <style>
+    :root {
+      --bg: #1e1e1e;
+      --bg-panel: #252526;
+      --bg-input: #2d2d2d;
+      --border: #3c3c3c;
+      --fg: #d4d4d4;
+      --fg-dim: #8a8a8a;
+      --accent: #61afef;
+      --ok: #98c379;
+      --warn: #d19a66;
+      --err: #e06c75;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; flex-direction: column;
+      background: var(--bg); color: var(--fg);
+      font-family: system-ui, sans-serif; font-size: 15px;
+    }
+    header {
+      padding: 10px 16px; background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; flex: 1; }
+    main { flex: 1; overflow: auto; padding: 16px; }
+    a { color: var(--accent); }
+    label { display: block; margin: 12px 0 4px; color: var(--fg-dim); }
+    input, textarea, select {
+      width: 100%; padding: 6px 8px; font: inherit; color: var(--fg);
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px;
+    }
+    button {
+      padding: 6px 16px; font: inherit; cursor: pointer;
+      color: var(--bg); background: var(--accent);
+      border: none; border-radius: 4px;
+    }
+    button:hover { filter: brightness(1.15); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.secondary { color: var(--fg); background: var(--bg-input); border: 1px solid var(--border); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+
+    /* output pane, docked at the bottom of the page */
+    footer {
+      height: 35vh; min-height: 80px; display: flex; flex-direction: column;
+      border-top: 2px solid var(--border); background: var(--bg-panel);
+    }
+    .pane-bar {
+      display: flex; align-items: center; gap: 8px; padding: 4px 12px;
+      font-size: 12px; color: var(--fg-dim); border-bottom: 1px solid var(--border);
+    }
+    .pane-bar .title { flex: 1; }
+    .pane-bar button { padding: 1px 10px; font-size: 12px; }
+    #status.running { color: var(--warn); }
+    #status.ok { color: var(--ok); }
+    #status.fail { color: var(--err); }
+    /* script:// writes into this element and scrolls it, so it must be the scroller */
+    #output {
+      flex: 1; margin: 0; padding: 8px 12px; overflow: auto;
+      font: 13px/1.4 ui-monospace, Consolas, monospace;
+      white-space: pre-wrap; word-break: break-all; color: var(--fg);
+    }
+    #runner { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>My App</h1>
+  </header>
+
+  <main>
+    <!-- APP UI GOES HERE -->
+    <div class="row">
+      <button onclick="runScript('scripts/hello.sh', 'world')">Run hello.sh</button>
+    </div>
+
+    <label for="note">Saved data (data.json)</label>
+    <input id="note" placeholder="type something and press Save">
+    <div class="row">
+      <button onclick="saveData()">Save</button>
+      <button class="secondary" onclick="loadData()">Load</button>
+    </div>
+  </main>
+
+  <footer>
+    <div class="pane-bar">
+      <span class="title">Output</span>
+      <span id="status"></span>
+      <button class="secondary" onclick="clearOutput()">Clear</button>
+    </div>
+    <pre id="output"></pre>
+  </footer>
+
+  <!-- script:// output is injected into #output of THIS page; the iframe is just the request vehicle -->
+  <iframe id="runner" name="runner" title="script runner"></iframe>
+
+  <script>
+    var out = document.getElementById('output');
+    var statusEl = document.getElementById('status');
+    var running = false;
+
+    function setStatus(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = cls || '';
+    }
+
+    function clearOutput() {
+      out.innerHTML = '';
+      if (!running) setStatus('');
+    }
+
+    /*
+     * Run an executable script and stream its output (ANSI colours included)
+     * into the output pane. Path is relative to this page. Args are passed
+     * as argv and must not contain spaces (the handler splits on spaces).
+     */
+    function runScript(path) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      var url = 'script://' + encodeURI(path);
+      args.forEach(function (a) { url += '%20' + encodeURIComponent(a); });
+
+      clearOutput();
+      running = true;
+      setStatus('running...', 'running');
+
+      /* a fresh iframe each time so re-running the same script always re-executes */
+      var old = document.getElementById('runner');
+      var frame = document.createElement('iframe');
+      frame.id = 'runner';
+      frame.name = 'runner';
+      frame.src = url;
+      old.parentNode.replaceChild(frame, old);
+
+      /* every run that starts prints a final "exit code" line, so silence means it never started */
+      setTimeout(function () {
+        if (running && out.textContent === '') {
+          running = false;
+          setStatus('failed to start', 'fail');
+          log('no output from ' + path + '. Check: started with -F? script executable? path relative to the app folder?');
+        }
+      }, 3000);
+    }
+
+    /* the browser appends "exit code: N" when the script ends: use it as the done signal */
+    new MutationObserver(function () {
+      var m = /exit code: (\d+)\s*$/.exec(out.textContent) || /killed by signal (\d+)\s*$/.exec(out.textContent);
+      if (!m || !running) return;
+      running = false;
+      var failed = /exit code: [1-9]|killed by signal/.test(m[0]);
+      setStatus(m[0], failed ? 'fail' : 'ok');
+      if (typeof onScriptDone === 'function') onScriptDone(failed ? 1 : 0, out.textContent);
+    }).observe(out, { childList: true, characterData: true, subtree: true });
+
+    /* write a line to the output pane from JavaScript */
+    function log(msg) {
+      out.textContent += msg + '\n';
+      out.scrollTop = out.scrollHeight;
+    }
+
+    /* JSON persistence: saveFile() is injected by the browser; fetch() reads local files */
+    function saveJson(path, obj) {
+      if (typeof saveFile === 'undefined') { log('saveFile() unavailable (--no-save?)'); return false; }
+      var res = saveFile(path, JSON.stringify(obj, null, 2));
+      if (!res || res.indexOf('ffsave: saved') < 0) {
+        log('save failed: ' + (res || 'no response').replace(/<[^>]*>/g, ' ').trim());
+        return false;
+      }
+      /* the browser reports where it wrote, which is the CWD or --basedir, NOT necessarily the page folder */
+      log(res.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+      return true;
+    }
+
+    async function loadJson(path, fallback) {
+      try {
+        /* file:// responses have status 0 and ok=false even on success, so do not test r.ok */
+        var r = await fetch(path, { cache: 'no-store' });
+        if (r.status >= 400) return fallback;
+        return await r.json();
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    /* demo wiring, replace with the real app */
+    function saveData() {
+      saveJson('data.json', { note: document.getElementById('note').value, saved: new Date().toISOString() });
+    }
+    async function loadData() {
+      var d = await loadJson('data.json', null);
+      if (!d) { log('no data.json yet'); return; }
+      document.getElementById('note').value = d.note || '';
+      log('loaded data.json (saved ' + d.saved + ')');
+    }
+    loadData();
+  </script>
+</body>
+</html>

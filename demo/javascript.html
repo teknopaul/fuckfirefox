@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>JavaScript Test</title>
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 2em; background: #1e1e1e; color: #d4d4d4; }
+    .box { width: 100px; height: 100px; background: #e06c75; margin: 1em 0; border-radius: 8px; }
+    button { padding: 0.5em 1em; font-size: 16px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>JavaScript Test</h1>
+  <button id="popupBtn">Show Popup</button>
+  <button id="animateBtn">Animate</button>
+  <div class="box" id="box"></div>
+  <script>
+    $('#popupBtn').on('click', function() {
+      alert('Hello from jQuery!');
+    });
+    $('#animateBtn').on('click', function() {
+      $('#box').slideUp(500).slideDown(500);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xargs ls -la)",
+      "Bash(xargs cat)",
+      "Bash(dpkg -l)",
+      "Bash(chmod +x *)"
+    ]
+  }
+}

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ffsave:// Test</title>
+  <style>
+    body { font-family: sans-serif; padding: 2em; background: #1e1e1e; color: #d4d4d4; }
+    h1 { color: #98c379; }
+    label { display: block; margin-top: 1em; color: #e5c07b; }
+    input, textarea { width: 100%; padding: 0.5em; border: 1px solid #555; border-radius: 4px; background: #2d2d2d; color: #d4d4d4; font-family: monospace; }
+    textarea { min-height: 200px; }
+    button { margin-top: 1em; padding: 0.5em 2em; font-size: 16px; cursor: pointer; background: #98c379; color: #1e1e1e; border: none; border-radius: 4px; }
+    button:hover { background: #7db05d; }
+    #result { margin-top: 1em; padding: 1em; border-radius: 4px; white-space: pre-wrap; font-family: monospace; }
+    .ok { background: #2d4a2d; color: #98c379; }
+    .err { background: #4a2d2d; color: #e06c75; }
+    .note { color: #569cd6; font-size: 0.9em; margin-top: 0.5em; }
+  </style>
+</head>
+<body>
+  <h1>saveFile() Test</h1>
+  <p>Uses <code>window.saveFile(path, data)</code> to write files to the local filesystem.</p>
+
+  <label for="path">File path (relative to basedir, or absolute)</label>
+  <input type="text" id="path" value="test-data.json" placeholder="e.g. test-data.json">
+
+  <label for="data">Data to save</label>
+  <textarea id="data">{"hello": "world", "timestamp": 1234567890, "items": [1, 2, 3]}</textarea>
+
+  <button onclick="doSave()">Save File</button>
+  <div id="result"></div>
+
+  <h2 style="margin-top:2em">Quick Tests</h2>
+  <button onclick="saveJson()">Save sample JSON</button>
+  <button onclick="saveText()">Save text file</button>
+  <button onclick="saveCwd()">Save to absolute CWD path</button>
+
+  <script>
+    function doSave() {
+      var path = document.getElementById('path').value;
+      var data = document.getElementById('data').value;
+      var result = document.getElementById('result');
+
+      if (typeof saveFile === 'undefined') {
+        result.className = 'err';
+        result.textContent = 'Error: saveFile() is not available. Did you launch with the ffsave:// scheme enabled?';
+        return;
+      }
+
+      try {
+        var response = saveFile(path, data);
+        result.className = 'ok';
+        result.textContent = 'Saved to: ' + path + '\nSize: ' + data.length + ' bytes';
+      } catch (e) {
+        result.className = 'err';
+        result.textContent = 'Error: ' + e.message;
+      }
+    }
+
+    function saveJson() {
+      var obj = {
+        title: 'Sample JSON',
+        date: new Date().toISOString(),
+        values: [42, 73, 101],
+        nested: { foo: 'bar' }
+      };
+      document.getElementById('path').value = 'demo-saved.json';
+      document.getElementById('data').value = JSON.stringify(obj, null, 2);
+      doSave();
+    }
+
+    function saveText() {
+      document.getElementById('path').value = 'hello.txt';
+      document.getElementById('data').value = 'Hello from fuckfirefox saveFile()!\nTimestamp: ' + new Date().toString();
+      doSave();
+    }
+
+    function saveCwd() {
+      document.getElementById('path').value = '/tmp/ffsave-test.txt';
+      document.getElementById('data').value = 'Written to /tmp via saveFile() at ' + new Date().toISOString();
+      doSave();
+    }
+  </script>
+</body>
+</html>

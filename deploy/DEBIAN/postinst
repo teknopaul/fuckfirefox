@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# Older versions shipped an "FF" icon under these names; drop them on upgrade
+# so the theme does not keep picking them instead of the PNGs we install now.
+rm -f /usr/share/icons/hicolor/48x48/apps/fuckfirefox.png
+rm -f /usr/share/icons/hicolor/scalable/apps/fuckfirefox.svg
+
+update-desktop-database 2>/dev/null || true
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+

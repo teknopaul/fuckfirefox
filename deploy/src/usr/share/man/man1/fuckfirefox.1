@@ -1,0 +1,168 @@
+.TH FUCKFIREFOX 1 "2026-06-24" "fuckfirefox 0.1" "User Commands"
+.SH NAME
+fuckfirefox \- deliberately insecure minimal web browser
+.SH ALIASES
+.B fuckchrome
+is a symlink to
+.BR fuckfirefox .
+.SH SYNOPSIS
+.B fuckfirefox
+[\fB\-F\fR] [\fB\-\-reallyfuckfirefox\fR]
+[\fB\-b\fR|\fB\-\-basedir\fR \fIdir\fR]
+[\fB\-\-enable-web-security\fR]
+[\fB\-\-enable-certificate-verification\fR]
+[\fB\-\-block-insecure-content\fR]
+[\fB\-\-disable-network\fR]
+[\fB\-w\fR|\fB\-\-enable-website\fR \fIurl\fR ...]
+[\fB\-\-enable-localhost\fR]
+[\fB\-\-enable-local-net\fR]
+.I url
+.SH DESCRIPTION
+.B fuckfirefox
+opens an HTML file or URL in a minimal GTK/WebKit window with all
+security features disabled by default. Supports the custom
+.B script://
+URI scheme for executing local scripts and displaying their output in
+the browser window. Absolute http/https links are opened in the
+system Firefox.
+.SH OPTIONS
+.TP
+.B \-F, \-\-reallyfuckfirefox
+Enable execution of local scripts via the
+.B script://
+URI scheme.
+Scripts are forked and their stdout/stderr is rendered in the browser
+with ANSI escape sequence support. Exit codes are reported in color
+(green for 0, red for non-zero).
+.TP
+.B \-b, \-\-basedir \fIdir\fR
+Set the base directory for resolving
+.B script://
+relative paths, initial URL, and file save permissions.
+Defaults to the directory of the page being viewed, or the current
+working directory.
+.TP
+.B \-\-no-save
+Disable saving files from JavaScript via
+.BR saveFile() .
+.TP
+.B \-\-save-at \fIdir\fR
+Allow saving files only within the specified directory, overriding
+the basedir restriction.
+.TP
+.B \-\-enable-web-security
+Enable the same-origin policy (disabled by default).
+.TP
+.B \-\-enable-certificate-verification
+Enable TLS certificate verification (disabled by default).
+.TP
+.B \-\-block-insecure-content
+Block mixed content on HTTPS pages (disabled by default).
+.TP
+.B \-\-disable-network
+Block all HTTP and HTTPS access. Only
+.BR file:// ,
+.BR script:// ,
+.BR ffsave:// ,
+and
+.B markdown://
+URIs are permitted. Use with
+.BR \-w ,
+.BR \-\-enable-localhost ,
+or
+.B \-\-enable-local-net
+to selectively allow specific hosts.
+.TP
+.B \-w, \-\-enable-website \fIurl\fR
+Allow a specific site when
+.B \-\-disable-network
+is set. Subdomains are automatically included: allowing
+.B example.com
+also permits
+.BR sub.example.com .
+Both HTTP and HTTPS are allowed for the same host. This flag may be
+repeated to allow multiple sites.
+.TP
+.B \-\-enable-localhost
+Allow connections to
+.B localhost
+and the
+.B 127.0.0.0/8
+loopback range when
+.B \-\-disable-network
+is set.
+.TP
+.B \-\-enable-local-net
+Allow connections to RFC\ 1918 private address ranges
+.RB ( 10.0.0.0/8 ,
+.BR 172.16.0.0/12 ,
+.BR 192.168.0.0/16 )
+when
+.B \-\-disable-network
+is set. Useful for accessing local services without opening the full internet.
+.SH SCRIPT:// URI SCHEME
+Script URIs use the form
+.B script://./path/to/script arg1 arg2
+Arguments are space-delimited in the URI. Spaces in script filenames
+and paths are supported via
+.B %20
+encoding. The URI path is URL-decoded before splitting the script
+path from its arguments.
+Examples:
+.RS
+.TP
+.B script://./test-output.sh
+Run a relative script.
+.TP
+.B script://./test-output.sh hello world
+Run with two arguments.
+.TP
+.B script:///absolute/path/to/script
+Run an absolute path script.
+.RE
+.SH FILE SAVING
+JavaScript can save files locally using the
+.B saveFile(path, data)
+function, which is injected into every page after load. Data is
+base64-encoded and sent via the custom
+.B ffsave://
+URI scheme. By default, saves are restricted to the basedir (or CWD
+if none is set). Use
+.B \-\-save-at
+to change the allowed directory or
+.B \-\-no-save
+to disable the feature entirely.
+.SH RIGHT-CLICK MENU
+.TP
+.B \fB\-\fR Home
+Navigate back to the initially loaded URL.
+.TP
+.B About
+Opens an about dialog with version info and links.
+.TP
+.B Exit
+Quit the application.
+.SH KEY BINDINGS
+.TP
+.B F5
+Refresh the current page.
+.TP
+.B Backspace
+Navigate back in history.
+.SH BASEDIR BEHAVIOR
+When
+.B \-\-basedir
+is set,
+.B script://
+relative paths are resolved against that directory. Otherwise they
+resolve against the page's directory (for
+.B file://
+pages) or the current working directory.
+.SH SECURITY
+This browser deliberately disables all security features by default.
+Individual security features can be selectively re-enabled with the
+.IR \-\-enable-*
+flags. The browser is not safe for browsing the web.
+.SH BUGS
+All features removed in this browser are security features by design.
+Any appearance of security is a bug.

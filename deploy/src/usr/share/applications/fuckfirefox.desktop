@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=FuckFirefox
+Comment=Minimal WebKitGTK browser with all security disabled
+Exec=fuckfirefox %u
+Icon=fuckfirefox
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true
+MimeType=text/html;text/xml;application/xhtml+xml;
+
+[Desktop Action fuckchrome]
+Name=FuckChrome
+Exec=fuckchrome %u
+Icon=fuckfirefox
