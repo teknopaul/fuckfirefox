@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>runScript() Test</title>
+<style>body{background:#1e1e1e;color:#d4d4d4;padding:2em}pre{background:#2d2d2d;padding:1em}.ok{color:#98c379}.err{color:#e06c75}</style>
+</head><body><h1>runScript() Test</h1><pre id="out">running...</pre>
+<script>
+var out = document.getElementById('out');
+if (typeof runScript === 'undefined') {
+  out.className = 'err'; out.textContent = 'runScript() is not available';
+} else {
+  var args = ['plain', 'with space', "it's \"quoted\"", 'multi\nline', 'tab\there', 'héllo ✓', ''];
+  var r = runScript('demo/echo-args.sh', args);
+  var expected = args.map(function (a) { return 'arg:[' + a + ']'; }).join('\n') + '\n';
+  var pass = r.code === 3 && r.stdout === expected && r.stderr === 'to stderr\n';
+  out.className = pass ? 'ok' : 'err';
+  out.textContent = (pass ? 'PASS' : 'FAIL') + '\n' + JSON.stringify(r, null, 2);
+}
+</script></body></html>
