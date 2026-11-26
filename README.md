@@ -169,6 +169,17 @@ Since its just HTML and JavaScript, simple local AI coding agents work quite wel
 ```
 
 
+# Installing
+
+Download the `.deb` from the [Releases](https://github.com/teknopaul/fuckfirefox/releases) page,
+built on Ubuntu 24.04 LTS, for Ubuntu 24.04:
+
+```
+sudo apt install ./fuckfirefox-*.deb
+```
+
+The `latest` pre-release is rebuilt on every push to the main branch.
+
 # Building the code
 
 `fuckfirefox` uses good ol' `make`, I build on Ubuntu 24.04 LTS.

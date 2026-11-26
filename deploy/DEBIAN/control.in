@@ -4,7 +4,7 @@ Section:
 Priority: optional
 Architecture: amd64
 Essential: no
-Depends: libgtk-3-0, libssl3, libc6
+Depends: libgtk-3-0, libwebkit2gtk-4.1-0, libssl3, libc6
 Pre-Depends: 
 Recommends: 
 Suggests: 
