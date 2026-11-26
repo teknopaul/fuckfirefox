@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>systemd services</title>
+  <style>
+    :root {
+      --bg: #1e1e1e;
+      --bg-panel: #252526;
+      --bg-input: #2d2d2d;
+      --border: #3c3c3c;
+      --fg: #d4d4d4;
+      --fg-dim: #8a8a8a;
+      --accent: #61afef;
+      --ok: #98c379;
+      --warn: #d19a66;
+      --err: #e06c75;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; flex-direction: column;
+      background: var(--bg); color: var(--fg);
+      font-family: system-ui, sans-serif; font-size: 15px;
+    }
+    header {
+      padding: 10px 16px; background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; flex: 1; }
+    main { flex: 1; overflow: auto; padding: 12px 16px; }
+    a { color: var(--accent); }
+    input, textarea, select {
+      padding: 6px 8px; font: inherit; color: var(--fg);
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px;
+    }
+    button {
+      padding: 6px 16px; font: inherit; cursor: pointer;
+      color: var(--bg); background: var(--accent);
+      border: none; border-radius: 4px;
+    }
+    button:hover { filter: brightness(1.15); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.secondary { color: var(--fg); background: var(--bg-input); border: 1px solid var(--border); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+
+    .badge {
+      padding: 1px 8px; border-radius: 10px; font-size: 12px;
+      background: var(--bg-input); border: 1px solid var(--border); color: var(--fg-dim);
+    }
+    .badge.err { color: var(--err); border-color: var(--err); }
+    .hidden { display: none; }
+    .dim { color: var(--fg-dim); }
+    .small { font-size: 12px; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+
+    .toolbar {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      padding: 0 0 10px; position: sticky; top: -12px; z-index: 2;
+      background: var(--bg);
+    }
+    .toolbar .spacer { flex: 1; }
+    .toolbar input[type="text"] { width: 220px; }
+    .seg { display: inline-flex; }
+    .seg button { border-radius: 0; background: var(--bg-input); color: var(--fg); border: 1px solid var(--border); }
+    .seg button:first-child { border-radius: 4px 0 0 4px; }
+    .seg button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
+    .seg button.active { background: var(--accent); color: var(--bg); }
+    .check { display: flex; align-items: center; gap: 5px; color: var(--fg); font-size: 14px; }
+    .check input { width: auto; }
+
+    .table-wrap { border: 1px solid var(--border); border-radius: 4px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead th {
+      position: sticky; top: 0; z-index: 1;
+      text-align: left; padding: 6px 8px; cursor: pointer; user-select: none;
+      background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      white-space: nowrap; color: var(--fg-dim); font-weight: 600;
+    }
+    thead th:last-child { cursor: default; }
+    tbody td { padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: #2a2a2b; }
+    tbody tr.failed { background: rgba(224, 108, 117, .08); }
+    td.unit { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+    td.desc { color: var(--fg-dim); max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    td.actions { white-space: nowrap; }
+    .rowbtn {
+      padding: 1px 7px; font-size: 12px; margin-right: 3px;
+      color: var(--fg); background: var(--bg-input); border: 1px solid var(--border);
+    }
+    .empty { padding: 24px; text-align: center; color: var(--fg-dim); }
+
+    /* output pane, docked at the bottom of the page */
+    footer {
+      height: 35vh; min-height: 80px; display: flex; flex-direction: column;
+      border-top: 2px solid var(--border); background: var(--bg-panel);
+    }
+    .pane-bar {
+      display: flex; align-items: center; gap: 8px; padding: 4px 12px;
+      font-size: 12px; color: var(--fg-dim); border-bottom: 1px solid var(--border);
+    }
+    .pane-bar .title { flex: 1; }
+    .pane-bar button { padding: 1px 10px; font-size: 12px; }
+    #status.running { color: var(--warn); }
+    #status.ok { color: var(--ok); }
+    #status.fail { color: var(--err); }
+    /* script:// writes into this element and scrolls it, so it must be the scroller */
+    #output {
+      flex: 1; margin: 0; padding: 8px 12px; overflow: auto;
+      font: 13px/1.4 ui-monospace, Consolas, monospace;
+      white-space: pre-wrap; word-break: break-all; color: var(--fg);
+    }
+    #runner { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>systemd services</h1>
+    <span id="failedBadge" class="badge err hidden">0 failed</span>
+    <span id="scopeBadge" class="badge">system</span>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <div class="seg">
+        <button id="scopeSystem" class="active" onclick="setScope('system')">System</button>
+        <button id="scopeUser" class="secondary" onclick="setScope('user')">User</button>
+      </div>
+      <input id="filter" type="text" placeholder="Filter units&hellip;" oninput="render()">
+      <select id="stateFilter" onchange="render()">
+        <option value="all">All states</option>
+        <option value="active">Active</option>
+        <option value="failed">Failed</option>
+        <option value="inactive">Inactive</option>
+      </select>
+      <span class="spacer"></span>
+      <span id="generated" class="dim small"></span>
+      <button id="refreshBtn" onclick="refreshList()">Refresh</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="unit" data-label="Unit">Unit</th>
+            <th data-sort="load" data-label="Load">Load</th>
+            <th data-sort="active" data-label="Active">Active</th>
+            <th data-sort="sub" data-label="Sub">Sub</th>
+            <th data-sort="enabled" data-label="Enabled">Enabled</th>
+            <th data-sort="description" data-label="Description">Description</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <footer>
+    <div class="pane-bar">
+      <span class="title" id="paneTitle">Output</span>
+      <span id="status"></span>
+      <button class="secondary" onclick="clearOutput()">Clear</button>
+    </div>
+    <pre id="output"></pre>
+  </footer>
+
+  <!-- script:// output is injected into #output of THIS page; the iframe is just the request vehicle -->
+  <iframe id="runner" name="runner" title="script runner"></iframe>
+
+  <script>
+    var out = document.getElementById('output');
+    var statusEl = document.getElementById('status');
+    var running = false;
+    var runSeq = 0;
+    var pendingKind = null; /* 'list' | 'action' | 'status' */
+    var actionNote = '';
+
+    /* nothing is stored: the unit list is parsed from list.sh output on every refresh */
+    var state = {
+      scope: 'system',
+      sortKey: '',
+      sortDir: 1,
+      units: [],
+      generatedAt: null
+    };
+
+    function setStatus(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = cls || '';
+    }
+
+    function clearOutput() {
+      out.innerHTML = '';
+      if (!running) setStatus('');
+    }
+
+    function setPaneTitle(text) {
+      document.getElementById('paneTitle').textContent = text;
+    }
+
+    /*
+     * Run an executable script and stream its output (ANSI colours included)
+     * into the output pane. Path is relative to this page. Args are passed
+     * as argv and must not contain spaces (the handler splits on spaces).
+     */
+    function runScript(path) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      var url = 'script://' + encodeURI(path);
+      args.forEach(function (a) { url += '%20' + encodeURIComponent(a); });
+
+      clearOutput();
+      running = true;
+      var seq = ++runSeq;
+      setStatus('running...', 'running');
+
+      /* a fresh iframe each time so re-running the same script always re-executes */
+      var old = document.getElementById('runner');
+      var frame = document.createElement('iframe');
+      frame.id = 'runner';
+      frame.name = 'runner';
+      frame.src = url;
+      old.parentNode.replaceChild(frame, old);
+
+      /* every run that starts prints a final "exit code" line, so silence means it never started */
+      setTimeout(function () {
+        if (seq !== runSeq) return;
+        if (running && out.textContent === '') {
+          running = false;
+          pendingKind = null;
+          applyBusy();
+          setStatus('failed to start', 'fail');
+          log('no output from ' + path + '. Check: started with -F? script executable? path relative to the app folder?');
+        }
+      }, 3000);
+    }
+
+    /* the browser appends "exit code: N" when the script ends: use it as the done signal */
+    new MutationObserver(function () {
+      var m = /exit code: (\d+)\s*$/.exec(out.textContent) || /killed by signal (\d+)\s*$/.exec(out.textContent);
+      if (!m || !running) return;
+      running = false;
+      var failed = /exit code: [1-9]|killed by signal/.test(m[0]);
+      setStatus(m[0], failed ? 'fail' : 'ok');
+      onScriptDone(failed ? 1 : 0, out.textContent);
+    }).observe(out, { childList: true, characterData: true, subtree: true });
+
+    /* write a line to the output pane from JavaScript */
+    function log(msg) {
+      out.textContent += msg + '\n';
+      out.scrollTop = out.scrollHeight;
+    }
+
+    function applyBusy() {
+      var busy = pendingKind !== null;
+      ['refreshBtn', 'scopeSystem', 'scopeUser'].forEach(function (id) {
+        document.getElementById(id).disabled = busy;
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#rows button'), function (b) {
+        b.disabled = busy || b.getAttribute('data-off') === '1';
+      });
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function refreshList() {
+      if (pendingKind) return;
+      pendingKind = 'list';
+      applyBusy();
+      setPaneTitle('Output');
+      runScript('scripts/list.sh', state.scope);
+    }
+
+    /* list.sh prints one "U<TAB>unit<TAB>load<TAB>active<TAB>sub<TAB>enabled<TAB>description" per unit */
+    function parseUnits(text) {
+      var units = [];
+      text.split('\n').forEach(function (line) {
+        var f = line.replace(/\r$/, '').split('\t');
+        if (f.length < 7 || f[0] !== 'U') return;
+        units.push({ unit: f[1], load: f[2], active: f[3], sub: f[4], enabled: f[5], description: f.slice(6).join(' ') });
+      });
+      return units;
+    }
+
+    function onScriptDone(code, text) {
+      var kind = pendingKind;
+      pendingKind = null;
+
+      if (kind === 'list') {
+        var units = parseUnits(text);
+        if (code !== 0 || !units.length) {
+          applyBusy();
+          log(code !== 0 ? 'list.sh failed - see output above' : 'list.sh returned no units');
+          return;
+        }
+        state.units = units;
+        state.generatedAt = new Date();
+        var failed = units.filter(function (u) { return u.active === 'failed'; }).length;
+        clearOutput();
+        render();
+        if (actionNote) {
+          log(actionNote);
+          actionNote = '';
+        }
+        log('loaded ' + units.length + ' units, ' + failed + ' failed (' + state.scope + ' scope)');
+      } else if (kind === 'action') {
+        if (code === 0) {
+          /* keep the action result for after the list reloads, which clears the pane */
+          refreshList();
+        } else {
+          actionNote = '';
+          applyBusy();
+          log('action failed - see output above');
+        }
+      } else {
+        applyBusy();
+      }
+    }
+
+    function isCritical(unit) {
+      return /^(dbus|systemd-|polkit|NetworkManager|sshd|ssh|gdm|display-manager|cron|user@)/.test(unit);
+    }
+
+    function needsConfirm(action, unit) {
+      if (action === 'stop' || action === 'restart' || action === 'disable') return true;
+      return isCritical(unit);
+    }
+
+    function doAction(action, unit) {
+      if (pendingKind) return;
+      if (needsConfirm(action, unit)) {
+        var extra = isCritical(unit) ? '\n\nThis looks like a critical system unit.' : '';
+        if (!window.confirm(action + ' ' + unit + ' (' + state.scope + ' scope)?' + extra)) return;
+      }
+      actionNote = action + ' ' + unit + ': done';
+      pendingKind = 'action';
+      applyBusy();
+      setPaneTitle('Output — ' + action + ' ' + unit);
+      runScript('scripts/action.sh', state.scope, action, unit);
+    }
+
+    function showStatus(unit) {
+      if (pendingKind) return;
+      pendingKind = 'status';
+      applyBusy();
+      setPaneTitle('Output — status: ' + unit);
+      runScript('scripts/status.sh', state.scope, unit);
+    }
+
+    function onRowClick(e) {
+      var el = e.target.closest('button');
+      if (!el) return;
+      var unit = el.getAttribute('data-unit');
+      var action = el.getAttribute('data-action');
+      if (!unit || !action) return;
+      if (action === 'status') showStatus(unit);
+      else doAction(action, unit);
+    }
+
+    function setScope(scope) {
+      if (state.scope === scope || pendingKind) return;
+      state.scope = scope;
+      state.units = [];
+      document.getElementById('scopeSystem').className = scope === 'system' ? 'active' : 'secondary';
+      document.getElementById('scopeUser').className = scope === 'user' ? 'active' : 'secondary';
+      document.getElementById('scopeBadge').textContent = scope;
+      render();
+      refreshList();
+    }
+
+    function sortBy(key) {
+      if (state.sortKey === key) state.sortDir = -state.sortDir;
+      else { state.sortKey = key; state.sortDir = 1; }
+      render();
+    }
+
+    function updateHeaders() {
+      Array.prototype.forEach.call(document.querySelectorAll('th[data-sort]'), function (th) {
+        var label = th.getAttribute('data-label');
+        var arrow = state.sortKey === th.getAttribute('data-sort')
+          ? (state.sortDir > 0 ? ' ▲' : ' ▼')
+          : '';
+        th.textContent = label + arrow;
+      });
+    }
+
+    function visibleUnits() {
+      var f = document.getElementById('filter').value.trim().toLowerCase();
+      var sf = document.getElementById('stateFilter').value;
+      var list = state.units.filter(function (u) {
+        if (sf !== 'all' && u.active !== sf) return false;
+        if (!f) return true;
+        var hay = [u.unit, u.description, u.load, u.active, u.sub, u.enabled].join(' ').toLowerCase();
+        return hay.indexOf(f) >= 0;
+      });
+      list.sort(compareUnits);
+      return list;
+    }
+
+    function compareUnits(a, b) {
+      if (!state.sortKey) {
+        if (a.active === 'failed' && b.active !== 'failed') return -1;
+        if (b.active === 'failed' && a.active !== 'failed') return 1;
+      }
+      var key = state.sortKey || 'unit';
+      var av = String(a[key] == null ? '' : a[key]).toLowerCase();
+      var bv = String(b[key] == null ? '' : b[key]).toLowerCase();
+      if (av < bv) return -state.sortDir;
+      if (av > bv) return state.sortDir;
+      return a.unit.localeCompare(b.unit);
+    }
+
+    function actionButton(action, unit, label, off) {
+      return '<button class="rowbtn" data-action="' + action + '" data-unit="' + esc(unit) +
+        '" data-off="' + (off ? '1' : '0') + '"' + (off ? ' disabled' : '') + '>' + label + '</button>';
+    }
+
+    function rowHtml(u) {
+      var unit = u.unit;
+      var activeCls = u.active === 'active' ? 'ok'
+        : u.active === 'failed' ? 'err'
+        : u.active === 'inactive' ? 'dim' : 'warn';
+      var isActive = u.active === 'active';
+      var isEnabled = u.enabled === 'enabled' || u.enabled === 'enabled-runtime';
+      var canToggle = isEnabled || u.enabled === 'disabled';
+
+      var actions = '';
+      actions += actionButton('start', unit, 'Start', isActive);
+      actions += actionButton('stop', unit, 'Stop', !isActive);
+      actions += actionButton('restart', unit, 'Restart', false);
+      actions += actionButton('reload', unit, 'Reload', !isActive);
+      if (canToggle) {
+        actions += isEnabled
+          ? actionButton('disable', unit, 'Disable', false)
+          : actionButton('enable', unit, 'Enable', false);
+      }
+      actions += actionButton('status', unit, 'Status', false);
+
+      return '<tr class="' + (u.active === 'failed' ? 'failed' : '') + '">' +
+        '<td class="unit">' + esc(unit) + '</td>' +
+        '<td class="' + (u.load === 'loaded' ? 'dim' : 'warn') + '">' + esc(u.load) + '</td>' +
+        '<td class="' + activeCls + '">' + esc(u.active) + '</td>' +
+        '<td class="' + (u.sub === 'running' ? 'ok' : 'dim') + '">' + esc(u.sub) + '</td>' +
+        '<td class="' + (isEnabled ? 'ok' : 'dim') + '">' + esc(u.enabled) + '</td>' +
+        '<td class="desc" title="' + esc(u.description) + '">' + esc(u.description) + '</td>' +
+        '<td class="actions">' + actions + '</td>' +
+        '</tr>';
+    }
+
+    function render() {
+      var list = visibleUnits();
+      var rows = document.getElementById('rows');
+
+      if (!list.length) {
+        var msg = state.units.length
+          ? 'No units match the current filters.'
+          : 'No units loaded yet. Press Refresh.';
+        rows.innerHTML = '<tr><td colspan="7" class="empty">' + msg + '</td></tr>';
+      } else {
+        rows.innerHTML = list.map(rowHtml).join('');
+      }
+
+      var failed = state.units.filter(function (u) { return u.active === 'failed'; }).length;
+      var badge = document.getElementById('failedBadge');
+      badge.textContent = failed + ' failed';
+      badge.classList.toggle('hidden', failed === 0);
+
+      document.getElementById('generated').textContent = state.generatedAt
+        ? 'updated ' + state.generatedAt.toLocaleTimeString()
+        : '';
+
+      updateHeaders();
+      applyBusy();
+    }
+
+    document.getElementById('rows').onclick = onRowClick;
+    Array.prototype.forEach.call(document.querySelectorAll('th[data-sort]'), function (th) {
+      th.onclick = function () { sortBy(th.getAttribute('data-sort')); };
+    });
+
+    render();
+    refreshList();
+  </script>
+</body>
+</html>

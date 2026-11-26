@@ -4,14 +4,35 @@
 #include <string.h>
 #include <stdio.h>
 
+/* parser states */
+#define ST_TEXT        0
+#define ST_ESC         1   /* after ESC */
+#define ST_CSI         2   /* after ESC [ */
+#define ST_ESC_INTER   3   /* after ESC and an intermediate byte, e.g. ESC ( */
+
+/* fg_color / bg_color encoding */
+#define COLOR_DEFAULT  (-1)
+#define COLOR_RGB_FLAG 0x1000000   /* flag | 0xRRGGBB */
+
+static int esc_reserve(Esc2Html *ctx, size_t extra)
+{
+    size_t need = ctx->len + extra + 1;
+    if (need <= ctx->cap) return 0;
+    size_t cap = need + (need >> 1) + 64;
+    char *buf = realloc(ctx->buf, cap);
+    if (!buf) {
+        ctx->error = 1;
+        return -1;
+    }
+    ctx->buf = buf;
+    ctx->cap = cap;
+    return 0;
+}
+
 static void esc_emit(Esc2Html *ctx, const char *s)
 {
     size_t slen = strlen(s);
-    size_t need = ctx->len + slen + 1;
-    if (need > ctx->cap) {
-        ctx->cap = need + (need >> 1) + 64;
-        ctx->buf = realloc(ctx->buf, ctx->cap);
-    }
+    if (esc_reserve(ctx, slen) < 0) return;
     memcpy(ctx->buf + ctx->len, s, slen);
     ctx->len += slen;
     ctx->buf[ctx->len] = '\0';
@@ -19,13 +40,11 @@ static void esc_emit(Esc2Html *ctx, const char *s)
 
 static void esc_emit_char(Esc2Html *ctx, char c)
 {
-    if (ctx->len + 2 > ctx->cap) {
-        ctx->cap = ctx->cap ? ctx->cap + (ctx->cap >> 1) + 64 : 256;
-        ctx->buf = realloc(ctx->buf, ctx->cap);
-    }
+    if (esc_reserve(ctx, 1) < 0) return;
     ctx->buf[ctx->len++] = c;
     ctx->buf[ctx->len] = '\0';
 }
+
 
 /* 256-colour ANSI → xterm-ish hex lookup (simplified cube) */
 static const char *color_table[256] = {
@@ -88,32 +107,88 @@ static const char *std_color(int idx) {
 
 static const char *bright_color(int idx) {
     switch (idx) {
-        case 0: return "#7f7f7f"; case 1: return "#e06c75";
-        case 2: return "#98c379"; case 3: return "#d19a66";
-        case 4: return "#61afef"; case 5: return "#c678dd";
-        case 6: return "#56b6c2"; case 7: return "#ffffff";
+        case 0: return "#7f848e"; case 1: return "#ff7b86";
+        case 2: return "#b5e890"; case 3: return "#f0b87a";
+        case 4: return "#7ec3ff"; case 5: return "#e08bff";
+        case 6: return "#6fd4e0"; case 7: return "#ffffff";
         default: return NULL;
     }
 }
 
-static void esc_apply_csi(Esc2Html *ctx, char final)
+/*
+ * Map an fg_color/bg_color value to a CSS colour, or NULL for the default.
+ * Encoding: -1 default, 0..255 palette, -2..-9 standard, -102..-109 bright,
+ * COLOR_RGB_FLAG|0xRRGGBB truecolor.  buf is used for the truecolor case.
+ */
+static const char *color_css(int v, char *buf, size_t size)
 {
-    (void)final;
-    char *p = ctx->params;
+    if (v >= COLOR_RGB_FLAG) {
+        snprintf(buf, size, "#%06x", (unsigned)(v & 0xffffff));
+        return buf;
+    }
+    if (v >= 0 && v < 256) return color_table[v];
+    if (v <= -2 && v >= -9) return std_color(-(v + 2));
+    if (v <= -102 && v >= -109) return bright_color(-(v + 102));
+    return NULL;
+}
+
+static void esc_close_span(Esc2Html *ctx)
+{
+    if (!ctx->span_open) return;
+    esc_emit(ctx, "</span>");
+    ctx->span_open = 0;
+}
+
+#define SGR_MAX_VALS 32
+
+/* Parse "1;;3" style params: an empty list or empty field means 0. */
+static int esc_parse_params(const char *p, int *vals)
+{
+    int n = 0;
+    for (;;) {
+        long v = 0;
+        while (*p >= '0' && *p <= '9') {
+            v = v * 10 + (*p - '0');
+            if (v > 100000) v = 100000;
+            p++;
+        }
+        if (n < SGR_MAX_VALS) vals[n++] = (int)v;
+        if (*p != ';') break;
+        p++;
+    }
+    return n;
+}
+
+/* Handle 38/48: returns the number of extra values consumed. */
+static int esc_extended_color(const int *vals, int n, int i, int *out)
+{
+    if (i + 1 >= n) return n - i - 1;
+    if (vals[i + 1] == 5 && i + 2 < n) {
+        if (vals[i + 2] >= 0 && vals[i + 2] < 256) *out = vals[i + 2];
+        return 2;
+    }
+    if (vals[i + 1] == 2 && i + 4 < n) {
+        int r = vals[i + 2], g = vals[i + 3], b = vals[i + 4];
+        if (r < 256 && g < 256 && b < 256)
+            *out = COLOR_RGB_FLAG | (r << 16) | (g << 8) | b;
+        return 4;
+    }
+    return n - i - 1;   /* unknown sub-mode: skip the rest */
+}
+
+/* Apply an SGR ("...m") sequence whose params are in ctx->params. */
+static void esc_apply_sgr(Esc2Html *ctx)
+{
+    int vals[SGR_MAX_VALS];
+    int n = esc_parse_params(ctx->params, vals);
     int changed = 0;
 
-    while (*p) {
-        while (*p == ';') p++;
-        if (!*p) break;
-
-        char *end;
-        long val = strtol(p, &end, 10);
-        if (end == p) break;
-        p = end;
+    for (int i = 0; i < n; i++) {
+        int val = vals[i];
 
         if (val == 0) {
             ctx->bold = 0; ctx->italic = 0; ctx->underline = 0;
-            ctx->fg_color = -1; ctx->bg_color = -1;
+            ctx->fg_color = COLOR_DEFAULT; ctx->bg_color = COLOR_DEFAULT;
             changed = 1;
         } else if (val == 1) { ctx->bold = 1; changed = 1; }
         else if (val == 3) { ctx->italic = 1; changed = 1; }
@@ -121,33 +196,25 @@ static void esc_apply_csi(Esc2Html *ctx, char final)
         else if (val == 22) { ctx->bold = 0; changed = 1; }
         else if (val == 23) { ctx->italic = 0; changed = 1; }
         else if (val == 24) { ctx->underline = 0; changed = 1; }
+        else if (val == 39) { ctx->fg_color = COLOR_DEFAULT; changed = 1; }
+        else if (val == 49) { ctx->bg_color = COLOR_DEFAULT; changed = 1; }
         else if (val == 38) {
-            if (*p == ';') p++;
-            if (*p == '5' && *(p+1) == ';') {
-                p += 2;
-                ctx->fg_color = (int)strtol(p, &end, 10);
-                p = end;
-                changed = 1;
-            }
+            i += esc_extended_color(vals, n, i, &ctx->fg_color);
+            changed = 1;
         } else if (val == 48) {
-            if (*p == ';') p++;
-            if (*p == '5' && *(p+1) == ';') {
-                p += 2;
-                ctx->bg_color = (int)strtol(p, &end, 10);
-                p = end;
-                changed = 1;
-            }
+            i += esc_extended_color(vals, n, i, &ctx->bg_color);
+            changed = 1;
         } else if (val >= 30 && val <= 37) {
-            ctx->fg_color = -(val - 30) - 2;  /* negative encodes standard: -2..-9 */
+            ctx->fg_color = -(val - 30) - 2;  /* standard: -2..-9 */
             changed = 1;
         } else if (val >= 40 && val <= 47) {
             ctx->bg_color = -(val - 40) - 2;
             changed = 1;
         } else if (val >= 90 && val <= 97) {
-            ctx->fg_color = -(val - 90) - 102;  /* -102..-109 */
+            ctx->fg_color = -(val - 90) - 102;  /* bright: -102..-109 */
             changed = 1;
         } else if (val >= 100 && val <= 107) {
-            ctx->bg_color = -(val - 100) - 112;
+            ctx->bg_color = -(val - 100) - 102;
             changed = 1;
         }
     }
@@ -156,40 +223,31 @@ static void esc_apply_csi(Esc2Html *ctx, char final)
 
     /* Build style string */
     char style[256];
+    char tmp[16];
     int pos = 0;
     if (ctx->bold) pos += snprintf(style + pos, sizeof(style) - pos, "font-weight:bold;");
     if (ctx->italic) pos += snprintf(style + pos, sizeof(style) - pos, "font-style:italic;");
     if (ctx->underline) pos += snprintf(style + pos, sizeof(style) - pos, "text-decoration:underline;");
-    if (ctx->fg_color != -1) {
-        int v = ctx->fg_color;
-        const char *hex = NULL;
-        if (v >= 0 && v < 256) hex = color_table[v];
-        else if (v < 0 && v >= -9) hex = std_color(-(v + 2));
-        else if (v < -100) { int idx = -(v + 102); if (idx >= 0 && idx <= 7) hex = bright_color(idx); }
-        if (hex) pos += snprintf(style + pos, sizeof(style) - pos, "color:%s;", hex);
-    }
-    if (ctx->bg_color != -1) {
-        int v = ctx->bg_color;
-        const char *hex = NULL;
-        if (v >= 0 && v < 256) hex = color_table[v];
-        else if (v < 0 && v >= -9) hex = std_color(-(v + 2));
-        else if (v < -100) { int idx = -(v + 112); if (idx >= 0 && idx <= 7) hex = bright_color(idx); }
-        if (hex) pos += snprintf(style + pos, sizeof(style) - pos, "background-color:%s;", hex);
-    }
+    const char *fg = color_css(ctx->fg_color, tmp, sizeof(tmp));
+    if (fg) pos += snprintf(style + pos, sizeof(style) - pos, "color:%s;", fg);
+    char tmp2[16];
+    const char *bg = color_css(ctx->bg_color, tmp2, sizeof(tmp2));
+    if (bg) pos += snprintf(style + pos, sizeof(style) - pos, "background-color:%s;", bg);
 
-    esc_emit(ctx, "</span>");
+    esc_close_span(ctx);
     if (pos > 0) {
         char open[320];
         snprintf(open, sizeof(open), "<span style=\"%s\">", style);
         esc_emit(ctx, open);
+        ctx->span_open = 1;
     }
 }
 
 void esc2html_init(Esc2Html *ctx)
 {
     memset(ctx, 0, sizeof(*ctx));
-    ctx->fg_color = -1;
-    ctx->bg_color = -1;
+    ctx->fg_color = COLOR_DEFAULT;
+    ctx->bg_color = COLOR_DEFAULT;
 }
 
 void esc2html_feed(Esc2Html *ctx, const char *data, size_t len)
@@ -197,9 +255,9 @@ void esc2html_feed(Esc2Html *ctx, const char *data, size_t len)
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)data[i];
         switch (ctx->state) {
-        case 0:
+        case ST_TEXT:
             if (c == 0x1b) {
-                ctx->state = 1;
+                ctx->state = ST_ESC;
             } else if (c == '<') {
                 esc_emit(ctx, "&lt;");
             } else if (c == '>') {
@@ -210,44 +268,69 @@ void esc2html_feed(Esc2Html *ctx, const char *data, size_t len)
                 esc_emit_char(ctx, (char)c);
             }
             break;
-        case 1:
+        case ST_ESC:
             if (c == '[') {
-                ctx->state = 2;
+                ctx->state = ST_CSI;
                 ctx->param_len = 0;
                 ctx->params[0] = '\0';
-            } else {
-                esc_emit_char(ctx, 0x1b);
-                esc_emit_char(ctx, (char)c);
-                ctx->state = 0;
+                ctx->bad = 0;
+            } else if (c >= 0x20 && c <= 0x2f) {
+                ctx->state = ST_ESC_INTER;        /* e.g. ESC ( B */
+            } else if (c >= 0x30 && c <= 0x7e) {
+                ctx->state = ST_TEXT;             /* two-byte escape: discard */
+            } else if (c != 0x1b) {
+                ctx->state = ST_TEXT;             /* not an escape: reprocess as text */
+                i--;
             }
             break;
-        case 2:
-            if (c >= 0x40 && c <= 0x7E) {
+        case ST_ESC_INTER:
+            if (c >= 0x30 && c <= 0x7e) {
+                ctx->state = ST_TEXT;             /* final byte: discard */
+            } else if (c < 0x20 || c > 0x2f) {
+                ctx->state = ST_TEXT;             /* malformed: reprocess as text */
+                i--;
+            }
+            break;
+        case ST_CSI:
+            if (c >= 0x40 && c <= 0x7e) {
                 ctx->params[ctx->param_len] = '\0';
-                esc_apply_csi(ctx, (char)c);
-                ctx->state = 0;
-            } else if ((c >= '0' && c <= '9') || c == ';') {
-                if (ctx->param_len < 62) {
+                if (!ctx->bad && c == 'm') esc_apply_sgr(ctx);
+                ctx->state = ST_TEXT;
+            } else if (c >= 0x20 && c <= 0x3f) {
+                /* Only plain SGR params are kept; private (? < = >),
+                 * intermediate and colon forms mark the sequence as ignored. */
+                if (((c >= '0' && c <= '9') || c == ';') && ctx->param_len < 62) {
                     ctx->params[ctx->param_len++] = (char)c;
                     ctx->params[ctx->param_len] = '\0';
+                } else {
+                    ctx->bad = 1;
                 }
+            } else if (c == 0x1b) {
+                ctx->state = ST_ESC;              /* aborted, new escape starts */
+            } else {
+                ctx->state = ST_TEXT;             /* aborted: reprocess as text */
+                i--;
             }
             break;
         }
     }
 }
 
+void esc2html_feed_stderr(Esc2Html *ctx, const char *data, size_t len)
+{
+    static const char bold_on[] = "\x1b[1m";
+    static const char bold_off[] = "\x1b[22m";
+
+    esc2html_feed(ctx, bold_on, sizeof(bold_on) - 1);
+    esc2html_feed(ctx, data, len);
+    esc2html_feed(ctx, bold_off, sizeof(bold_off) - 1);
+}
+
 void esc2html_flush(Esc2Html *ctx)
 {
-    if (ctx->state == 1) {
-        esc_emit_char(ctx, 0x1b);
-        ctx->state = 0;
-    } else if (ctx->state == 2) {
-        esc_emit(ctx, "\x1b[");
-        esc_emit(ctx, ctx->params);
-        ctx->state = 0;
-    }
-    esc_emit(ctx, "</span>");
+    /* A sequence cut off at the end of input is dropped, not echoed. */
+    ctx->state = ST_TEXT;
+    esc_close_span(ctx);
 }
 
 void esc2html_free(Esc2Html *ctx)

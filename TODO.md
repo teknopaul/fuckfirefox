@@ -1,0 +1,6 @@
+- [ ] 1. rewrite scripts/list.sh (broken placeholder tail)
+- [ ] 2. write scripts/action.sh (validation + pkexec)
+- [ ] 3. write scripts/status.sh
+- [ ] 4. rewrite index.html SPA (toolbar, table, sort, settings, detail)
+- [ ] 5. chmod +x, standalone run of each script + validation tests
+- [ ] 6. report launch command

@@ -72,14 +72,6 @@ All: `#!/bin/bash`, `cd "$(dirname "$0")/.."`, read `request.json` with `jq`, fo
   - `systemctl [--user] status --no-pager -l <unit>` then `journalctl [--user] -u <unit> -n 50 --no-pager`
     (journal for system scope may need the user in `systemd-journal` group; print a hint if empty).
 
-## Security and safety
-
-- Scripts run unsandboxed as the user; privilege only through `pkexec` for write actions on system scope.
-- Strict whitelist and regex validation in `action.sh` (see above); never build commands via string `eval`.
-- Confirmation dialogs for destructive actions; log every action with timestamp to the output pane,
-  optionally append to `actions.log`.
-- Read-only operations (list, status) need no root.
-
 ## Implementation steps
 
 1. Copy template, rename title, remove demo controls.
@@ -91,17 +83,12 @@ All: `#!/bin/bash`, `cd "$(dirname "$0")/.."`, read `request.json` with `jq`, fo
 7. Add scope toggle (user services).
 8. Polish: busy state, failed-count badge in header, empty/error states, hint text if `-F` missing.
 
-## Testing / checklist
+## Testing
 
-- `chmod +x scripts/*.sh`; run each script from a shell with a hand-written `request.json`.
-- Launch: `fuckfirefox -F -b systemd-ui index.html`; confirm list loads, filters work, JSON persists across restart.
-- Test with a harmless unit (a throwaway user service) for start/stop/enable/disable.
-- Check quirks: `fetch` `ok=false` on `file://` (don't gate on it), stderr first char loss, `-b` required so
-  save/load/script paths agree.
-- Check invalid input: bad unit name and unknown action are rejected by `action.sh`.
+user tests
 
 ## Open questions
 
-- Include timers/sockets/mounts or services only?
-- Should system-scope write actions use `pkexec`, or require running the app as root?
-- Auto-refresh interval (e.g. 10 s) or manual only?
+- Include  services only
+- app and scripts run as root
+- Auto-refresh list interval 0s)

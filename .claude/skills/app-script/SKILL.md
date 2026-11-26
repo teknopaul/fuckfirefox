@@ -20,11 +20,11 @@ fuckfirefox -F -b myapp index.html     # -F = --reallyfuckfirefox, required to r
 
 **Always launch with `-b <appfolder>`** (or `cd` into the app folder first). Relative paths resolve differently:
 
-| Used for | Relative path resolves against |
-|----------|--------------------------------|
-| `saveFile()` | `--basedir`, else the **CWD** |
-| `script://` | `--basedir`, else the page's folder |
-| `fetch()` | the page's folder |
+| Used for     | Relative path resolves against      |
+|--------------|-------------------------------------|
+| `saveFile()` | `--basedir`, else the **CWD**       |
+| `script://`  | `--basedir`, else the page's folder |
+| `fetch()`    | the page's folder                   |
 
 Launched from elsewhere without `-b`, Save writes `data.json` into the CWD while Load reads it from the app
 folder: save "works" but load finds nothing. `-b` makes all three agree. Tell the user the exact command to

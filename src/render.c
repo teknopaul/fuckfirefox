@@ -186,8 +186,9 @@ static gboolean on_script_io(GIOChannel *src, GIOCondition cond, gpointer data)
     if (status == G_IO_STATUS_NORMAL && n > 0) {
         size_t old = ctx->esc.len;
         if (is_err)
-            esc2html_feed(&ctx->esc, "\x1b[1m", 3);
-        esc2html_feed(&ctx->esc, buf, n);
+            esc2html_feed_stderr(&ctx->esc, buf, n);
+        else
+            esc2html_feed(&ctx->esc, buf, n);
         script_inject(ctx, old);
     }
 

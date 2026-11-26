@@ -1,0 +1,4 @@
+
+# run   ollama create inkling2-mini-24k -f Modelfile 
+FROM inkling-2-mini
+PARAMETER num_ctx 24576
